@@ -8,6 +8,7 @@ export async function loadModel(onProgress?: (p: number) => void): Promise<void>
 
   const ort = await import("onnxruntime-web");
   ort.env.wasm.wasmPaths = "/";
+  ort.env.wasm.numThreads = 1;
 
   const response = await fetch("/models/yolov8n-pose.onnx");
   const total = Number(response.headers.get("content-length") ?? 0);
