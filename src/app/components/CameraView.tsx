@@ -50,9 +50,9 @@ export default function CameraView() {
       const offCtx = offCanvas.getContext("2d", { willReadFrequently: true })!;
       const overlayCtx = overlay.getContext("2d")!;
 
-      // Fixed 640x640 input canvas for model
-      offCanvas.width = 640;
-      offCanvas.height = 640;
+      // Fixed 320x320 input canvas for model
+      offCanvas.width = 320;
+      offCanvas.height = 320;
 
       let lastTime = performance.now();
       let frameCount = 0;
@@ -70,9 +70,9 @@ export default function CameraView() {
         overlay.width = overlay.offsetWidth;
         overlay.height = overlay.offsetHeight;
 
-        // Draw video scaled to 640x640 for model input
-        offCtx.drawImage(video, 0, 0, 640, 640);
-        const imageData = offCtx.getImageData(0, 0, 640, 640);
+        // Draw video scaled to 320x320 for model input
+        offCtx.drawImage(video, 0, 0, 320, 320);
+        const imageData = offCtx.getImageData(0, 0, 320, 320);
 
         try {
           const dets = await runInference(imageData, vw, vh);

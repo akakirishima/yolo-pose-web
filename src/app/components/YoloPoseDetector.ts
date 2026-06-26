@@ -1,6 +1,10 @@
 import type { InferenceSession } from "onnxruntime-web";
 import type { Detection, Keypoint } from "./SkeletonRenderer";
 
+const MODEL_SIZE = 320;
+// 320x320: 40*40 + 20*20 + 10*10 = 2100
+const NUM_PROPOSALS = 2100;
+
 let session: InferenceSession | null = null;
 
 export async function loadModel(onProgress?: (p: number) => void): Promise<void> {
@@ -8,7 +12,7 @@ export async function loadModel(onProgress?: (p: number) => void): Promise<void>
 
   const ort = await import("onnxruntime-web");
   ort.env.wasm.wasmPaths = "/";
-  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.numThreads = 4;
 
   const response = await fetch("/models/yolov8n-pose.onnx");
   const total = Number(response.headers.get("content-length") ?? 0);
@@ -31,8 +35,9 @@ export async function loadModel(onProgress?: (p: number) => void): Promise<void>
     offset += chunk.length;
   }
 
+  // Try WebGL (GPU) first for maximum speed, fall back to WASM
   session = await ort.InferenceSession.create(buffer.buffer as ArrayBuffer, {
-    executionProviders: ["wasm"],
+    executionProviders: ["webgl", "wasm"],
     graphOptimizationLevel: "all",
   });
 }
@@ -41,52 +46,52 @@ export async function runInference(
   imageData: ImageData,
   originalWidth: number,
   originalHeight: number,
-  confThresh = 0.45,
+  confThresh = 0.4,
   iouThresh = 0.45
 ): Promise<Detection[]> {
   if (!session) throw new Error("Model not loaded");
 
   const ort = await import("onnxruntime-web");
-  // imageData is expected to be 640x640 already (resized by caller)
   const { data } = imageData;
+  const n = MODEL_SIZE * MODEL_SIZE;
 
   // HWC -> CHW + normalize
-  const input = new Float32Array(3 * 640 * 640);
-  for (let i = 0; i < 640 * 640; i++) {
-    input[i] = data[i * 4] / 255;
-    input[640 * 640 + i] = data[i * 4 + 1] / 255;
-    input[2 * 640 * 640 + i] = data[i * 4 + 2] / 255;
+  const input = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    input[i]         = data[i * 4]     / 255;
+    input[n + i]     = data[i * 4 + 1] / 255;
+    input[2 * n + i] = data[i * 4 + 2] / 255;
   }
 
-  const tensor = new ort.Tensor("float32", input, [1, 3, 640, 640]);
+  const tensor = new ort.Tensor("float32", input, [1, 3, MODEL_SIZE, MODEL_SIZE]);
   const result = await session!.run({ images: tensor });
 
-  // Output shape: [1, 56, 8400]
   const output = result[Object.keys(result)[0]];
   const raw = output.data as Float32Array;
-  const numProposals = 8400;
 
+  const scaleX = originalWidth / MODEL_SIZE;
+  const scaleY = originalHeight / MODEL_SIZE;
   const candidates: Detection[] = [];
 
-  for (let i = 0; i < numProposals; i++) {
-    const cx = raw[0 * numProposals + i];
-    const cy = raw[1 * numProposals + i];
-    const w = raw[2 * numProposals + i];
-    const h = raw[3 * numProposals + i];
-    const conf = raw[4 * numProposals + i];
-
+  for (let i = 0; i < NUM_PROPOSALS; i++) {
+    const conf = raw[4 * NUM_PROPOSALS + i];
     if (conf < confThresh) continue;
 
-    const x1 = (cx - w / 2) * (originalWidth / 640);
-    const y1 = (cy - h / 2) * (originalHeight / 640);
-    const x2 = (cx + w / 2) * (originalWidth / 640);
-    const y2 = (cy + h / 2) * (originalHeight / 640);
+    const cx = raw[0 * NUM_PROPOSALS + i];
+    const cy = raw[1 * NUM_PROPOSALS + i];
+    const w  = raw[2 * NUM_PROPOSALS + i];
+    const h  = raw[3 * NUM_PROPOSALS + i];
+
+    const x1 = (cx - w / 2) * scaleX;
+    const y1 = (cy - h / 2) * scaleY;
+    const x2 = (cx + w / 2) * scaleX;
+    const y2 = (cy + h / 2) * scaleY;
 
     const keypoints: Keypoint[] = [];
     for (let k = 0; k < 17; k++) {
-      const kx = raw[(5 + k * 3) * numProposals + i] * (originalWidth / 640);
-      const ky = raw[(5 + k * 3 + 1) * numProposals + i] * (originalHeight / 640);
-      const kc = raw[(5 + k * 3 + 2) * numProposals + i];
+      const kx = raw[(5 + k * 3)     * NUM_PROPOSALS + i] * scaleX;
+      const ky = raw[(5 + k * 3 + 1) * NUM_PROPOSALS + i] * scaleY;
+      const kc = raw[(5 + k * 3 + 2) * NUM_PROPOSALS + i];
       keypoints.push({ x: kx, y: ky, conf: kc });
     }
 
