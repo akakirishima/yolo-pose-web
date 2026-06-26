@@ -5,10 +5,12 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "postinstall": "cp node_modules/onnxruntime-web/dist/*.wasm public/"
   },
   "dependencies": {
     "next": "16.2.9",
+    "onnxruntime-web": "^1.27.0",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
